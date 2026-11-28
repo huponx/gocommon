@@ -458,3 +458,18 @@ REPO=huponx/gocommon
 | released as patch but a minor was expected | the PR title did not start with `feat`; with squash merge only the title counts |
 | Release fails with "does not match tag" | major bump without the `/vN` module path (or a `/vN` path on a v0/v1 tag); see Releases |
 | `go get` cannot find the new version | the Go proxy caches misses; retry later or use `GOFLAGS=-mod=mod GOPROXY=direct` |
+
+## tasks
+
+Something an administrator asks a worker to run now ("run the cleanup"), for any service. The API records a request in the table `async_tasks` of db-migration (one row per `(service, kind)`: the latest request) and returns at once; one worker replica claims it, runs the handler of its kind and records the result as JSON; the API reads the state back (`pending`, `running`, `done`, `failed`).
+
+```go
+st := tasks.New(pool, "dictionary")   // the service name is part of the key, so services do not meet
+st.Request(ctx, "cleanup")            // RPC that asks: pending, or the one already pending or running
+st.Status(ctx, "cleanup")             // RPC that reads it (empty Status: never asked)
+tasks.Run(ctx, st, log, map[string]tasks.Handler{ // worker
+    "cleanup": func(ctx context.Context) (any, error) { return Result{...}, nil },
+})
+```
+
+A task still `running` after `tasks.Lease` (30 minutes) is taken as dead and claimed again, so a handler that can run longer must be split or the lease raised. Tests need `GOCOMMON_TEST_POSTGRES_URL` with the schema of db-migration.
