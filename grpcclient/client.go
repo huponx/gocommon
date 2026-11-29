@@ -35,6 +35,11 @@ func Dial(ctx context.Context, target string, opts ...Option) (*grpc.ClientConn,
 		streamLogging(o.logger),
 	}
 
+	if o.metrics != nil {
+		unary = append([]grpc.UnaryClientInterceptor{unaryMetrics(o.metrics, target)}, unary...)
+		stream = append([]grpc.StreamClientInterceptor{streamMetrics(o.metrics, target)}, stream...)
+	}
+
 	dialOpts := []grpc.DialOption{
 		grpc.WithChainUnaryInterceptor(unary...),
 		grpc.WithChainStreamInterceptor(stream...),

@@ -5,6 +5,7 @@ import (
 	"crypto/tls"
 	"time"
 
+	"github.com/huponx/gocommon/metrics"
 	"go.uber.org/zap"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/keepalive"
@@ -22,6 +23,7 @@ type options struct {
 	maxSendMsgSize   int
 	keepalive        keepalive.ServerParameters
 	tlsConfig        *tls.Config
+	metrics          *metrics.RPC
 	extra            []grpc.ServerOption
 }
 

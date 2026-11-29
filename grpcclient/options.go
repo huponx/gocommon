@@ -5,6 +5,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/huponx/gocommon/metrics"
 	"github.com/huponx/gocommon/tlsconfig"
 	"go.uber.org/zap"
 	"google.golang.org/grpc"
@@ -24,6 +25,7 @@ type options struct {
 	bearerToken     string
 	bearerTokenFile string
 	ctxToken        ctxToken
+	metrics         *metrics.RPC
 	extra           []grpc.DialOption
 }
 
