@@ -50,6 +50,11 @@ func New(opts ...Option) *Server {
 		streamMethodPerms(o.methodPerms),
 	}
 
+	if o.metrics != nil {
+		unary = append([]grpc.UnaryServerInterceptor{unaryMetrics(o.metrics)}, unary...)
+		stream = append([]grpc.StreamServerInterceptor{streamMetrics(o.metrics)}, stream...)
+	}
+
 	serverOpts := []grpc.ServerOption{
 		grpc.ChainUnaryInterceptor(unary...),
 		grpc.ChainStreamInterceptor(stream...),

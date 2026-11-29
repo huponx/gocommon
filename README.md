@@ -211,7 +211,45 @@ reg := metrics.NewRegistry(myCollector)               // + the Go runtime and th
 defer metrics.Serve(cfg.MetricsAddr, reg, log)()      // GET /metrics on METRICS_ADDR; "" turns it off
 ```
 
-Embed `config.Metrics` (`METRICS_ADDR`, default `:9100`) in the config. Pods are found by the annotations `prometheus.io/scrape: "true"`, `prometheus.io/port: "9100"`, `prometheus.io/path: /metrics`.
+Embed `config.Metrics` (`METRICS_ADDR`, default `:9100`) in the config. In the cluster the `go-application` chart sets `metrics.enabled: true`, which adds the annotations `prometheus.io/scrape|port|path`; Grafana Alloy (mm-ansible, role `alloy`) scrapes every annotated pod and ships it to Grafana Cloud.
+
+### The contract every service follows
+
+`metrics.NewRPC(reg)` registers the metrics all services share, so one dashboard and one set of alerts (mm-ansible `monitoring/`) cover them without naming a service:
+
+| Metric | Labels |
+|---|---|
+| `grpc_server_handled_total` | `grpc_service`, `grpc_method`, `grpc_code` |
+| `grpc_server_handling_seconds` (histogram, 8 buckets 5 ms to 10 s) | `grpc_service`, `grpc_method` |
+| `grpc_client_handled_total` | `grpc_service`, `grpc_method`, `grpc_code`, `target` |
+| `grpc_client_handling_seconds` | `grpc_service`, `grpc_method`, `target` |
+| `http_requests_total` | `method`, `route`, `status` |
+| `http_request_duration_seconds` | `method`, `route` |
+
+`grpc_code` is the name of the status code (`OK`, `PermissionDenied`, `Unauthenticated`). `route` is the gin route template (`c.FullPath()`), `unmatched` when no route matches, never the raw path.
+
+Thin adapters feed it (`metrics` itself imports neither grpc nor gin):
+
+```go
+reg := metrics.NewRegistry(myCollector)
+rpc := metrics.NewRPC(reg)
+defer metrics.Serve(cfg.MetricsAddr, reg, log)()
+
+srv := grpcserver.New(grpcserver.WithMetrics(rpc), ...)      // first interceptors: a rejected call is counted
+conn, _ := grpcclient.Dial(ctx, target, grpcclient.WithMetrics(rpc), ...)
+router.Use(httpx.Metrics(rpc))                               // gin
+```
+
+A nil `*metrics.RPC` does nothing, and calling `NewRPC` twice on one registry shares the series.
+
+**A service's own metrics** are named `<service>_<thing>_<unit>` (`courier_deliveries_pending`, `identity_logins_total`, `dictionary_task_duration_seconds`), counters end in `_total`, and every label takes values from a fixed set (proto methods, route templates, enums, outcome names). Never a user id, e-mail, token, URL or error text: each distinct value is a new series, and the free Grafana Cloud tier holds about 10,000.
+
+**Checklist for a new service**
+
+1. Embed `config.Metrics` in the config; `reg := metrics.NewRegistry(...)`, `rpc := metrics.NewRPC(reg)`, `defer metrics.Serve(cfg.MetricsAddr, reg, log)()`. A second process in the same pod or on the same host needs its own `METRICS_ADDR`.
+2. Pass `rpc` to every `grpcserver.New` (`WithMetrics`), every `grpcclient.Dial` (`WithMetrics`) and the gin router (`httpx.Metrics`).
+3. In the chart set `application.metrics.enabled: true` (`go-application` >= 1.4.0).
+4. Only if the service has metrics of its own: follow the naming rule above and add `monitoring/rules/<service>.yaml` and `monitoring/dashboards/<service>.json` in mm-ansible. Nothing else is needed: the platform alerts and the `platform` dashboard pick the service up by label.
 
 ## `notifyclient`
 
