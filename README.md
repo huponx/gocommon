@@ -22,6 +22,7 @@ Requires Go 1.26+.
 | [`netsafe`](#netsafe) | HTTP client that reaches public addresses only, `Scrub` (URL out of an error), `SafeLink` |
 | [`metrics`](#metrics) | Prometheus registry and `/metrics` server for a service without HTTP |
 | [`notifyclient`](#notifyclient) | Send an event to courier (`Notify`) without building the request by hand |
+| [`realtime`](#realtime) | Redis pub/sub `Bus` (JSON per topic) and `Relay`, the loop of a server stream (events + heartbeat) |
 | [`jwtx`, `authn`, `authz`, `tokenexchange`, `oidcclient`](#jwt-rbac-and-token-exchange) | JWT, RBAC, token exchange, OIDC client |
 ## `requestctx`
 ```go
@@ -215,7 +216,7 @@ Embed `config.Metrics` (`METRICS_ADDR`, default `:9100`) in the config. In the c
 
 ### The contract every service follows
 
-`metrics.NewRPC(reg)` registers the metrics all services share, so one dashboard and one set of alerts (mm-ansible `monitoring/`) cover them without naming a service:
+`metrics.NewRPC(reg)` registers the metrics all services share, so one dashboard and one set of alerts (the `mm-monitoring` repository) cover them without naming a service:
 
 | Metric | Labels |
 |---|---|
@@ -249,7 +250,7 @@ A nil `*metrics.RPC` does nothing, and calling `NewRPC` twice on one registry sh
 1. Embed `config.Metrics` in the config; `reg := metrics.NewRegistry(...)`, `rpc := metrics.NewRPC(reg)`, `defer metrics.Serve(cfg.MetricsAddr, reg, log)()`. A second process in the same pod or on the same host needs its own `METRICS_ADDR`.
 2. Pass `rpc` to every `grpcserver.New` (`WithMetrics`), every `grpcclient.Dial` (`WithMetrics`) and the gin router (`httpx.Metrics`).
 3. In the chart set `application.metrics.enabled: true` (`go-application` >= 1.4.0).
-4. Only if the service has metrics of its own: follow the naming rule above and add `monitoring/rules/<service>.yaml` and `monitoring/dashboards/<service>.json` in mm-ansible. Nothing else is needed: the platform alerts and the `platform` dashboard pick the service up by label.
+4. Only if the service has metrics of its own: follow the naming rule above and add `rules/<service>.yaml` and `dashboards/<service>.json` in mm-monitoring. Nothing else is needed: the platform alerts and the `platform` dashboard pick the service up by label.
 
 ## `notifyclient`
 
@@ -262,6 +263,26 @@ res, err := nc.Notify(ctx, notifyclient.Request{
 ```
 
 The service says what happened and to whom (user ids of identity, or raw `Recipients`); courier picks the channels, the address and the language. `Channels` narrows the channels of the type. `notifyclient.New(courierv1.CourierServiceClient)` wraps a client you already have (tests).
+
+## `realtime`
+
+Server-streaming over Redis pub/sub, shared by finance (a workspace changed) and courier (the bell).
+
+```go
+bus, err := realtime.New(ctx, cfg.Redis.URL()) // parse + ping; a nil *Bus is valid (Publish no-op, Subscribe -> ErrUnavailable)
+_ = bus.Publish(ctx, "finance:ws:"+id, event{Entity: "ledger"}) // after the commit; fire and forget, log the error
+
+// in the streaming RPC: subscribe first (confirmed before it returns), then read what the first message needs
+events, err := realtime.Subscribe[event](ctx, bus, "finance:ws:"+id)
+_ = stream.Send(&pb.Response{Ready: true})
+return realtime.Relay(ctx, events, func(e event) error { return stream.Send(...) }, func() error { return stream.Send(&pb.Response{Heartbeat: true}) })
+```
+
+Server-streaming conventions: every SSE message carries `bool heartbeat` (sent every `HeartbeatEvery` = 25 s so proxies
+keep the stream open; clients skip it), the stream subscribes before its first read, and a lost subscription ends the
+stream with `stream_unavailable` (the browser reconnects by itself). Delivery is at most once: a message carries a hint
+("something changed"), never data, and the client refetches through its normal authorized calls. Tests that need
+Redis read `GOCOMMON_TEST_REDIS_URL` and skip without it.
 
 ## Identity flow
 HTTP edge hydrates context from headers, the app sets `user_id` after auth, the gRPC client copies values into metadata, the gRPC server hydrates context again. The same IDs show up on access logs and `logging.FromCtx`.

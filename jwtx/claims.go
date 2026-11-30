@@ -47,6 +47,8 @@ type Claims struct {
 	AtHash    string   `json:"at_hash,omitempty"`
 	Name      string   `json:"name,omitempty"`
 	Email     string   `json:"email,omitempty"`
+	// EmailVerified: the owner proved they read that mailbox (an ID token only).
+	EmailVerified bool `json:"email_verified,omitempty"`
 	// Events is the "events" claim of a back-channel logout token.
 	Events map[string]any `json:"events,omitempty"`
 }
