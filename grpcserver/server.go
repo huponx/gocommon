@@ -2,6 +2,7 @@ package grpcserver
 
 import (
 	"context"
+	"time"
 
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/credentials"
@@ -62,7 +63,9 @@ func New(opts ...Option) *Server {
 		grpc.MaxSendMsgSize(o.maxSendMsgSize),
 		grpc.KeepaliveParams(o.keepalive),
 		grpc.KeepaliveEnforcementPolicy(keepalive.EnforcementPolicy{
-			MinTime:             o.keepalive.Time / 2,
+			// grpcclient pings an idle connection every 30 seconds; a minimum above that makes the server answer GoAway
+			// "too_many_pings" and drop the connection (seen as errors in the log of every client).
+			MinTime:             minPingInterval(o.keepalive.Time),
 			PermitWithoutStream: true,
 		}),
 	}
@@ -108,4 +111,10 @@ func (s *Server) Stop(ctx context.Context) {
 		s.GRPC.Stop()
 	case <-done:
 	}
+}
+
+// minPingInterval is the shortest time between pings a client may keep: half the server's own period, but never more
+// than 20 seconds so that the default client (30 seconds) is always allowed.
+func minPingInterval(serverTime time.Duration) time.Duration {
+	return min(serverTime/2, 20*time.Second)
 }
