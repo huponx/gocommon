@@ -72,6 +72,16 @@ cfg := config.MustLoad[Config]()
 | `GRPCClient` | `GRPC_TARGET` (`localhost:9090`), `GRPC_TIMEOUT` (`5s`), `GRPC_INSECURE` (`true`) |
 | `HTTPS` | `HTTPS_ADDR` (empty: off) — second, TLS listener for calls between services; see [TLS](#tls-for-in-cluster-grpc-tlsconfig) |
 | `GRPCTLS` | `GRPC_TLS_CERT_FILE`, `GRPC_TLS_KEY_FILE` (server), `GRPC_TLS_CA_FILE`, `GRPC_TLS_SERVER_NAME` (client); all empty by default — see [TLS](#tls-for-in-cluster-grpc-tlsconfig) |
+## `workspaceclient`, `identityclient` (data of other services)
+
+A service that keeps only workspace or user ids reads the people and workspaces behind them through these, never through SQL:
+
+- `workspaceclient.Directory` (`NewDirectoryClient`, `FakeDirectory`): `Info`, `Members`, `IsMember`, `BatchGet` (service token, role `workspace_directory_reader`; member lists are cached for a few seconds). Pass the member ids to SQL as `$n::uuid[]`.
+- `identityclient.Directory` (`New`, `Fake`): `Users(ids)` in batches of 200 with a short cache (role `user_directory`); `identityclient.Purger` (`NewPurgeClient`, `FakePurger`): the purge loop of deleted accounts (role `identity_user_purger`).
+- `workspaceclient.Sweeper`: the orphan sweep of a service that keeps rows per workspace (`List` its workspace ids, `Remove` the data of the ones the workspace service does not know). Guarded: it removes only after a batch lookup and an uncached NOT_FOUND, stops on any other error, refuses a page of ten or more ids that nobody knows, and removes at most `MaxRemovals` (20) per run.
+- `financeclient`, `billingclient`, `integrationclient` `Resetter`: `ResetWorkspaceData` and `DeleteWorkspaceData` (delete a workspace without a cascade).
+- `tasks/schema.sql` and `auditclient/schema.sql` are the DDL of `async_tasks` and `audit_outbox`, which belong to gocommon: a service copies the one it uses into its own migrations (embedded as `Schema`; a test compares them with the migrations in `db-migration`).
+
 ## `httpx`
 Gin middleware. Typical order:
 ```go
