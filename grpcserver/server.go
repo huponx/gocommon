@@ -41,8 +41,9 @@ func New(opts ...Option) *Server {
 		unaryRequestContext(),
 		unaryAuth(o.auth),
 		unaryLogging(o.logger),
-		unaryMethodPerms(o.methodPerms),
 	}
+	unary = append(unary, o.afterAuth...)
+	unary = append(unary, unaryMethodPerms(o.methodPerms))
 	stream := []grpc.StreamServerInterceptor{
 		streamRecovery(),
 		streamRequestContext(),

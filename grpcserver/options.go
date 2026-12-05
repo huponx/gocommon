@@ -25,6 +25,7 @@ type options struct {
 	tlsConfig        *tls.Config
 	metrics          *metrics.RPC
 	extra            []grpc.ServerOption
+	afterAuth        []grpc.UnaryServerInterceptor
 }
 
 func defaultOptions() options {
@@ -90,5 +91,14 @@ func WithServerOptions(opts ...grpc.ServerOption) Option {
 func WithTLS(cfg *tls.Config) Option {
 	return func(o *options) {
 		o.tlsConfig = cfg
+	}
+}
+
+// WithAfterAuthUnary adds unary interceptors that run after authentication (and logging) and before the check of the
+// method permissions. They see who the caller is, and they see the calls the permission check refuses: that is where an
+// audit trail of denied calls is recorded. Call order is the order of the options.
+func WithAfterAuthUnary(interceptors ...grpc.UnaryServerInterceptor) Option {
+	return func(o *options) {
+		o.afterAuth = append(o.afterAuth, interceptors...)
 	}
 }
