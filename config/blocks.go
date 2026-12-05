@@ -107,3 +107,12 @@ func (t GRPCTLS) ClientTLS() tlsconfig.ClientConfig {
 type HTTPS struct {
 	HTTPSAddr string `env:"HTTPS_ADDR"`
 }
+
+// Audit is where a service sends the events of its API (the audit service). Embed it next to the other blocks. Empty
+// AUDIT_ADDR switches auditing off (events are not recorded, a warning is logged). The calls are made as the service
+// itself (its client needs the role audit_recorder), so the token variables of the service are needed too.
+type Audit struct {
+	AuditAddr     string `env:"AUDIT_ADDR"`
+	AuditInsecure bool   `env:"AUDIT_INSECURE" envDefault:"true"`
+	AuditAudience string `env:"AUDIT_AUDIENCE" envDefault:"audit"`
+}
