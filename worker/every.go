@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/huponx/gocommon/metrics"
 	"go.uber.org/zap"
 )
 
@@ -14,7 +15,12 @@ type EveryOption func(*everyOptions)
 type everyOptions struct {
 	logger    *zap.Logger
 	immediate bool
+	name      string
 }
+
+// EveryName names the job: its runs are then counted in the metrics of the process (worker_job_*, label task), which is what the alert
+// WorkerJobStale watches. A job without a name is not counted. Use a short stable name ("generate", "purge_users"): it is a label.
+func EveryName(name string) EveryOption { return func(o *everyOptions) { o.name = name } }
 
 // RunImmediately makes Every run fn once right away instead of waiting a full interval first.
 func RunImmediately() EveryOption { return func(o *everyOptions) { o.immediate = true } }
@@ -45,8 +51,11 @@ func Every(ctx context.Context, interval time.Duration, fn func(ctx context.Cont
 		o.logger.Error("worker every: interval must be positive", zap.Duration("interval", interval))
 		return
 	}
+	if o.name != "" {
+		metrics.Jobs.Start(o.name, interval)
+	}
 	if o.immediate && ctx.Err() == nil {
-		runOnce(ctx, fn, o.logger)
+		runOnce(ctx, fn, &o)
 	}
 	timer := time.NewTimer(interval)
 	defer timer.Stop()
@@ -55,19 +64,27 @@ func Every(ctx context.Context, interval time.Duration, fn func(ctx context.Cont
 		case <-ctx.Done():
 			return
 		case <-timer.C:
-			runOnce(ctx, fn, o.logger)
+			runOnce(ctx, fn, &o)
 			timer.Reset(interval)
 		}
 	}
 }
 
-func runOnce(ctx context.Context, fn func(context.Context) error, log *zap.Logger) {
+func runOnce(ctx context.Context, fn func(context.Context) error, o *everyOptions) {
+	start := time.Now()
+	var err error
+	panicked := true
 	defer func() {
 		if r := recover(); r != nil {
-			log.Error("worker every: panic", zap.String("panic", fmt.Sprint(r)))
+			o.logger.Error("worker every: panic", zap.String("panic", fmt.Sprint(r)))
+		}
+		if o.name != "" {
+			metrics.Jobs.Done(o.name, time.Since(start), err, panicked)
 		}
 	}()
-	if err := fn(ctx); err != nil {
-		log.Error("worker every", zap.Error(err))
+	err = fn(ctx)
+	panicked = false
+	if err != nil {
+		o.logger.Error("worker every", zap.Error(err))
 	}
 }

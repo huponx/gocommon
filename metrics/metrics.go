@@ -15,10 +15,12 @@ import (
 	"go.uber.org/zap"
 )
 
-// NewRegistry returns a registry with the Go runtime and process collectors and the collectors given.
+// NewRegistry returns a registry with the Go runtime and process collectors, the metrics of the background jobs (worker.Every) and the
+// collectors given.
 func NewRegistry(cs ...prometheus.Collector) *prometheus.Registry {
 	r := prometheus.NewRegistry()
 	r.MustRegister(collectors.NewGoCollector(), collectors.NewProcessCollector(collectors.ProcessCollectorOpts{}))
+	r.MustRegister(Jobs.collectors()...)
 	r.MustRegister(cs...)
 	return r
 }

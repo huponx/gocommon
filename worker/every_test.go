@@ -7,6 +7,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/huponx/gocommon/metrics"
+	"github.com/prometheus/client_golang/prometheus/testutil"
 	"go.uber.org/zap"
 	"go.uber.org/zap/zaptest/observer"
 )
@@ -152,5 +154,58 @@ func TestEveryBadInterval(t *testing.T) {
 		if n.Load() != 0 {
 			t.Errorf("interval %v ran fn", d)
 		}
+	}
+}
+
+func TestNamedEveryCountsItsRunsAndRemembersTheLastGoodOne(t *testing.T) {
+	const name = "every_test_job"
+	runs := func(result string) float64 { return testutil.ToFloat64(metrics.Jobs.RunsFor(name, result)) }
+
+	var n atomic.Int32
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		Every(ctx, 5*time.Millisecond, func(context.Context) error {
+			switch n.Add(1) {
+			case 1:
+				return errors.New("boom")
+			case 2:
+				panic("oops")
+			}
+			return nil
+		}, EveryName(name), RunImmediately())
+	}()
+	deadline := time.Now().Add(5 * time.Second)
+	for n.Load() < 5 && time.Now().Before(deadline) {
+		time.Sleep(2 * time.Millisecond)
+	}
+	cancel()
+	<-done
+	if runs("error") != 1 || runs("panic") != 1 || runs("ok") < 1 {
+		t.Fatalf("error %v panic %v ok %v", runs("error"), runs("panic"), runs("ok"))
+	}
+	if testutil.ToFloat64(metrics.Jobs.LastSuccessFor(name)) == 0 {
+		t.Fatal("no last success after good runs")
+	}
+	if got := testutil.ToFloat64(metrics.Jobs.IntervalFor(name)); got != 0.005 {
+		t.Fatalf("interval %v", got)
+	}
+}
+
+func TestUnnamedEveryCountsNothing(t *testing.T) {
+	before, _ := testutil.GatherAndCount(metrics.NewRegistry(), "worker_job_runs_total")
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		Every(ctx, time.Millisecond, func(context.Context) error { return nil }, RunImmediately())
+	}()
+	time.Sleep(20 * time.Millisecond)
+	cancel()
+	<-done
+	after, _ := testutil.GatherAndCount(metrics.NewRegistry(), "worker_job_runs_total")
+	if after != before {
+		t.Fatalf("series %d -> %d", before, after)
 	}
 }

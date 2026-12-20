@@ -199,6 +199,13 @@ defer cancel()
 _ = r.Drain(drainCtx)
 _ = h.Shutdown(drainCtx)
 ```
+`worker.Every(ctx, interval, fn, opts...)` runs `fn` on a schedule (an error or a panic is logged, the loop goes on). **Give every job a name**
+with `worker.EveryName("purge_users")` (a short stable word: it is a metric label): its runs, errors and panics, its duration, the time of the last
+good run and its interval are then in the `/metrics` of the process with no other code (`worker_job_runs_total{task,result}`,
+`worker_job_duration_seconds`, `worker_job_last_success_timestamp_seconds`, `worker_job_interval_seconds`; `metrics.NewRegistry` exposes them), and
+the rules `WorkerJobStale`, `WorkerJobNeverSucceeded`, `WorkerJobFailing` and `WorkerJobPanicked` of mm-monitoring watch the job. A job without a
+name is not counted, so nothing notices when it fails.
+
 ## `apperror`
 gRPC `codes.Code` plus a message. Implements `GRPCStatus()` so handlers can `return err` to gRPC.
 ```go
