@@ -4,11 +4,11 @@ go 1.26.10
 
 require (
 	github.com/caarlos0/env/v11 v11.4.2
-	github.com/gin-gonic/gin v1.12.0
+	github.com/gin-gonic/gin v1.13.0
 	github.com/golang-jwt/jwt/v5 v5.4.0
 	github.com/google/uuid v1.6.0
-	github.com/huponx/protogen/go v0.7.11
-	github.com/jackc/pgx/v5 v5.14.0
+	github.com/huponx/protogen/go v0.7.12
+	github.com/jackc/pgx/v5 v5.14.1
 	github.com/prometheus/client_golang v1.25.0
 	github.com/redis/go-redis/v9 v9.24.1
 	go.uber.org/zap v1.28.0
@@ -19,7 +19,7 @@ require (
 
 require (
 	github.com/beorn7/perks v1.0.1 // indirect
-	github.com/bytedance/gopkg v0.1.4 // indirect
+	github.com/bytedance/gopkg v0.2.0 // indirect
 	github.com/bytedance/sonic v1.16.0 // indirect
 	github.com/bytedance/sonic/loader v0.5.3 // indirect
 	github.com/cespare/xxhash/v2 v2.3.0 // indirect
